@@ -7,7 +7,8 @@
   {
     "nickname": "发烧好了呢",
     "portfolio_id": "5271501457743196416",
-    "enabled": false
+    "enabled": true,
+    "notify_after": "2026-12-13T21:53:59Z"
   },
   {
     "nickname": "Bran Brandon",
