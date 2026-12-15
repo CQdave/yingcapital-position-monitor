@@ -1,7 +1,7 @@
+
 from __future__ import annotations
 
 import json
-import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -32,11 +32,12 @@ def render_event(event: TradeEvent, settings: Settings) -> str:
     else:
         direction = "多" if event.action.endswith("LONG") else "空"
         operation_text = f"{action}（{direction}）"
+
     quote_asset = event.quote_asset or "USDT"
     notional_value = event.executed_qty * event.avg_price
+
     return chr(10).join(
         [
-            f"【{settings.trader_name}】{action}提醒",
             f"交易员：{settings.trader_name}",
             f"交易对：{event.symbol}",
             f"操作方向：{operation_text}",
@@ -52,28 +53,38 @@ def render_event(event: TradeEvent, settings: Settings) -> str:
     )
 
 
-class TelegramNotifier:
+class PushPlusNotifier:
     def __init__(self, settings: Settings, *, timeout: float = 20) -> None:
         self.settings = settings
         self.timeout = timeout
 
-    def send_telegram(self, event: TradeEvent) -> None:
-        url = (
-            "https://api.telegram.org/bot"
-            f"{self.settings.telegram_bot_token}/sendMessage"
+    def send_pushplus(self, event: TradeEvent) -> None:
+        url = "https://www.pushplus.plus/send"
+
+        payload = {
+            "token": self.settings.pushplus_token,
+            "title": (
+                f"{self.settings.trader_name}"
+                f"{ACTION_LABELS[event.action]}提醒"
+            ),
+            "content": render_event(event, self.settings),
+            "template": "markdown",
+            "channel": "wechat",
+        }
+
+        encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            url=url,
+            data=encoded,
+            headers={"Content-Type": "application/json; charset=utf-8"},
+            method="POST",
         )
-        encoded = urllib.parse.urlencode(
-            {
-                "chat_id": self.settings.telegram_chat_id,
-                "text": render_event(event, self.settings),
-                "disable_web_page_preview": "true",
-            }
-        ).encode("utf-8")
-        request = urllib.request.Request(url=url, data=encoded, method="POST")
+
         with urllib.request.urlopen(request, timeout=self.timeout) as response:
             result = json.loads(response.read().decode("utf-8"))
-        if not isinstance(result, dict) or result.get("ok") is not True:
-            description = (
-                result.get("description") if isinstance(result, dict) else "响应无效"
+
+        if not isinstance(result, dict) or result.get("code") != 200:
+            message = (
+                result.get("msg") if isinstance(result, dict) else "响应无效"
             )
-            raise RuntimeError(f"Telegram 发送失败：{description}")
+            raise RuntimeError(f"PushPlus 发送失败：{message}")
