@@ -19,8 +19,10 @@ def _format_order_time(milliseconds: int, timezone_name: str) -> str:
     return value.astimezone(selected_timezone).isoformat(timespec="seconds")
 
 
+
 def render_event(event: TradeEvent, settings: Settings) -> str:
     action = ACTION_LABELS[event.action]
+
     if event.action in {"BUY_DIRECTION", "SELL_DIRECTION"}:
         operation_text = f"{action}（开平待确认）"
     elif event.action == "DIRECTION_UNCONFIRMED":
@@ -36,21 +38,42 @@ def render_event(event: TradeEvent, settings: Settings) -> str:
     quote_asset = event.quote_asset or "USDT"
     notional_value = event.executed_qty * event.avg_price
 
-    return chr(10).join(
-        [
-            f"交易员：{settings.trader_name}",
-            f"交易对：{event.symbol}",
-            f"操作方向：{operation_text}",
-            f"成交价格：{decimal_text(event.avg_price)} {quote_asset}",
-            f"成交数量：{decimal_text(event.executed_qty)}",
-            f"成交价值：{decimal_text(notional_value)} {quote_asset}",
-            f"订单类型：{event.order_type}",
-            f"已实现盈亏：{decimal_text(event.total_pnl)} {quote_asset}",
-            f"操作时间：{_format_order_time(event.operation_time, settings.timezone)}",
-            f"项目 ID：{settings.portfolio_id}",
-            "数据源：币安网页公开最新操作记录（只读）",
-        ]
+    operation_time = _format_order_time(
+        event.operation_time, settings.timezone
     )
+
+    return "\n".join([
+        "## 📊 交易操作提醒",
+        "",
+        f"**交易员：** {settings.trader_name}",
+        f"**操作方向：** {operation_text}",
+        "",
+        "---",
+        "",
+        "### 💹 成交信息",
+        "",
+        f"- **交易对：** {event.symbol}",
+        f"- **成交价格：** {decimal_text(event.avg_price)} {quote_asset}",
+        f"- **成交数量：** {decimal_text(event.executed_qty)}",
+        f"- **成交价值：** {decimal_text(notional_value)} {quote_asset}",
+        f"- **订单类型：** {event.order_type}",
+        "",
+        "---",
+        "",
+        "### 💰 盈亏信息",
+        "",
+        f"- **已实现盈亏：** {decimal_text(event.total_pnl)} {quote_asset}",
+        "",
+        "---",
+        "",
+        "### 🕒 操作信息",
+        "",
+        f"- **操作时间：** {operation_time}",
+        f"- **项目 ID：** {settings.portfolio_id}",
+        "",
+        "> 数据来源：币安网页公开最新操作记录（只读）",
+    ])
+
 
 
 class PushPlusNotifier:
