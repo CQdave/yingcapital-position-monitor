@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import json
@@ -10,25 +11,30 @@ from typing import Any
 from .models import TradeEvent
 
 
-STATE_VERSION = 3
+STATE_VERSION = 4
 
 
 @dataclass
 class PendingNotification:
     event: TradeEvent
     delivered: dict[str, bool] = field(
-        default_factory=lambda: {"telegram": False}
+        default_factory=lambda: {"pushplus": False}
     )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"event": self.event.to_dict(), "delivered": self.delivered}
+        return {
+            "event": self.event.to_dict(),
+            "delivered": self.delivered,
+        }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "PendingNotification":
         delivered = raw.get("delivered", {})
+
+        # 切换到 PushPlus 后，旧 Telegram 的送达状态不能代表微信已送达。
         return cls(
             event=TradeEvent.from_dict(raw["event"]),
-            delivered={"telegram": bool(delivered.get("telegram", False))},
+            delivered={"pushplus": False},
         )
 
 
@@ -63,17 +69,19 @@ class MonitorState:
         if str(raw.get("portfolio_id")) != portfolio_id:
             raise ValueError("状态文件的项目 ID 与当前配置不一致")
 
-        # v1 是旧的“当前仓位”基准，不能用于操作记录去重。迁移时丢弃旧
-        # 仓位和旧待发事件，让下一次有效接口读取建立全新的操作记录基准。
         version = raw.get("version")
+
+        # v1 是旧的当前仓位基准，不能用于操作记录去重。
         if version == 1:
             return cls(portfolio_id=portfolio_id)
-        if version not in {2, STATE_VERSION}:
+
+        if version not in {2, 3, STATE_VERSION}:
             raise ValueError("不支持的状态文件版本")
 
         fingerprints = raw.get("seen_order_fingerprints", [])
         if not isinstance(fingerprints, list):
             raise ValueError("状态文件的操作指纹列表无效")
+
         return cls(
             portfolio_id=portfolio_id,
             initialized=bool(raw.get("initialized", False)),
@@ -93,25 +101,39 @@ class MonitorState:
 def load_state(path: Path, portfolio_id: str) -> MonitorState:
     if not path.exists():
         return MonitorState(portfolio_id=portfolio_id)
+
     with path.open("r", encoding="utf-8") as handle:
         raw = json.load(handle)
+
     if not isinstance(raw, dict):
         raise ValueError("状态文件格式无效")
+
     return MonitorState.from_dict(raw, portfolio_id)
 
 
 def save_state(path: Path, state: MonitorState) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+
     descriptor, temp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=path.parent,
     )
+
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(state.to_dict(), handle, ensure_ascii=False, indent=2)
+            json.dump(
+                state.to_dict(),
+                handle,
+                ensure_ascii=False,
+                indent=2,
+            )
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
+
         os.replace(temp_name, path)
+
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
