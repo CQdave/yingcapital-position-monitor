@@ -86,10 +86,7 @@ class PushPlusNotifier:
 
         payload = {
             "token": self.settings.pushplus_token,
-            "title": (
-                f"{self.settings.trader_name}"
-                f"{ACTION_LABELS[event.action]}提醒"
-            ),
+            "title": f"📣 {self.settings.trader_name}｜{ACTION_LABELS[event.action]}提醒",
             "content": render_event(event, self.settings),
             "template": "markdown",
             "channel": "wechat",
