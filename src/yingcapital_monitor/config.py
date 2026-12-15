@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import json
@@ -16,8 +17,7 @@ class Settings:
     trader_name: str
     timezone: str
     state_path: Path
-    telegram_bot_token: str
-    telegram_chat_id: str
+    pushplus_token: str
     notify_after_ms: int | None = None
 
     @classmethod
@@ -31,8 +31,7 @@ class Settings:
                 "TRADERS_CONFIG_PATH", str(DEFAULT_TRADERS_CONFIG_PATH)
             ).strip()
         )
-        telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-        telegram_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        pushplus_token = os.getenv("PUSHPLUS_TOKEN", "").strip()
 
         try:
             with config_path.open("r", encoding="utf-8") as handle:
@@ -49,9 +48,11 @@ class Settings:
 
         settings: list[Settings] = []
         portfolio_ids: set[str] = set()
+
         for index, trader in enumerate(traders, start=1):
             if not isinstance(trader, dict):
                 raise ValueError(f"第 {index} 个交易员必须是 JSON 对象")
+
             extra_fields = set(trader) - {
                 "nickname", "portfolio_id", "enabled", "notify_after"
             }
@@ -64,6 +65,7 @@ class Settings:
             portfolio_id = trader.get("portfolio_id")
             trader_name = trader.get("nickname")
             enabled = trader.get("enabled")
+
             if not isinstance(portfolio_id, str):
                 raise ValueError(
                     f"第 {index} 个交易员的 portfolio_id 必须使用引号"
@@ -93,21 +95,24 @@ class Settings:
 
             portfolio_id = portfolio_id.strip()
             trader_name = trader_name.strip()
+
             item = cls(
                 portfolio_id=portfolio_id,
                 trader_name=trader_name,
                 timezone=timezone,
                 state_path=state_dir / f"{portfolio_id}.json",
-                telegram_bot_token=telegram_bot_token,
-                telegram_chat_id=telegram_chat_id,
+                pushplus_token=pushplus_token,
                 notify_after_ms=notify_after_ms,
             )
+
             item.validate(
                 require_notifications=require_notifications and enabled
             )
+
             if portfolio_id in portfolio_ids:
                 raise ValueError(f"交易员项目 ID 重复：{portfolio_id}")
             portfolio_ids.add(portfolio_id)
+
             if enabled:
                 settings.append(item)
 
@@ -121,13 +126,5 @@ class Settings:
         if not require_notifications:
             return
 
-        missing: list[str] = []
-        required = {
-            "TELEGRAM_BOT_TOKEN": self.telegram_bot_token,
-            "TELEGRAM_CHAT_ID": self.telegram_chat_id,
-        }
-        for name, value in required.items():
-            if not value:
-                missing.append(name)
-        if missing:
-            raise ValueError("缺少通知配置：" + ", ".join(missing))
+        if not self.pushplus_token:
+            raise ValueError("缺少通知配置：PUSHPLUS_TOKEN")
