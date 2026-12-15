@@ -1,34 +1,37 @@
+
 name: Monitor public operation records
 
 on:
   workflow_dispatch:
     inputs:
       test_notification:
-        description: "发送一条 Telegram 测试通知"
+        description: "发送一条 PushPlus 微信测试通知"
         required: false
         default: false
         type: boolean
+
+  schedule:
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: write
 
 concurrency:
   group: yingcapital-position-monitor
-  # 保留当前运行，拥堵时只等待最新一轮，避免过期轮询积压和状态分支并发覆盖。
   queue: single
   cancel-in-progress: false
 
 jobs:
   monitor:
     runs-on: ubuntu-slim
-    # 为币安重试和 GitHub 平台长尾预留空间；并发组仍保证不会重叠执行。
     timeout-minutes: 5
+
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.12"
 
@@ -42,8 +45,8 @@ jobs:
                 git show "origin/monitor-state:${state_file}" > ".runtime/${state_file}"
               fi
             done < <(git ls-tree -r --name-only origin/monitor-state)
+
             if [ ! -f .runtime/5075281354358777856.json ] && git cat-file -e origin/monitor-state:state.json 2>/dev/null; then
-              # 兼容升级前的熬鹰资本单文件状态，绝不重置原基准。
               git show origin/monitor-state:state.json > .runtime/5075281354358777856.json
             fi
           else
@@ -56,10 +59,9 @@ jobs:
         continue-on-error: true
         env:
           TRADERS_CONFIG_PATH: "traders.json"
-          MONITOR_TIMEZONE: "America/New_York"
+          MONITOR_TIMEZONE: "Asia/Shanghai"
           MONITOR_STATE_DIR: ".runtime"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           PYTHONPATH: "src"
         run: python -m yingcapital_monitor
 
@@ -69,8 +71,8 @@ jobs:
         continue-on-error: true
         env:
           TRADERS_CONFIG_PATH: "traders.json"
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          MONITOR_TIMEZONE: "Asia/Shanghai"
           PYTHONPATH: "src"
         run: python -m yingcapital_monitor --test-notification
 
