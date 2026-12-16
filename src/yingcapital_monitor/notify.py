@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -9,15 +11,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .config import Settings
 from .models import ACTION_LABELS, TradeEvent, decimal_text
 
+logger = logging.getLogger(__name__)
+
 
 def _format_order_time(milliseconds: int, timezone_name: str) -> str:
     try:
         selected_timezone = ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
         selected_timezone = timezone.utc
+
     value = datetime.fromtimestamp(milliseconds / 1000, tz=timezone.utc)
     return value.astimezone(selected_timezone).isoformat(timespec="seconds")
-
 
 
 def render_event(event: TradeEvent, settings: Settings) -> str:
@@ -37,7 +41,6 @@ def render_event(event: TradeEvent, settings: Settings) -> str:
 
     quote_asset = event.quote_asset or "USDT"
     notional_value = event.executed_qty * event.avg_price
-
     operation_time = _format_order_time(
         event.operation_time, settings.timezone
     )
@@ -75,7 +78,6 @@ def render_event(event: TradeEvent, settings: Settings) -> str:
     ])
 
 
-
 class PushPlusNotifier:
     def __init__(self, settings: Settings, *, timeout: float = 20) -> None:
         self.settings = settings
@@ -100,11 +102,68 @@ class PushPlusNotifier:
             method="POST",
         )
 
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(
+                request, timeout=self.timeout
+            ) as response:
+                http_status = response.status
+                raw_body = response.read().decode("utf-8", errors="replace")
 
-        if not isinstance(result, dict) or result.get("code") != 200:
-            message = (
-                result.get("msg") if isinstance(result, dict) else "响应无效"
+        except urllib.error.HTTPError as exc:
+            # 不输出请求头、请求内容或 Token
+            try:
+                error_body = exc.read().decode("utf-8", errors="replace")
+                try:
+                    data = json.loads(error_body)
+                    detail = (
+                        f"PushPlus code={data.get('code')}, "
+                        f"msg={data.get('msg', '无说明')}"
+                    ) if isinstance(data, dict) else "响应不是 JSON 对象"
+                except json.JSONDecodeError:
+                    detail = "响应不是有效 JSON"
+            except Exception:
+                detail = "无法读取错误响应"
+
+            raise RuntimeError(
+                f"PushPlus HTTP 错误：HTTP {exc.code}；{detail}"
+            ) from None
+
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", "未知网络错误")
+            raise RuntimeError(
+                f"PushPlus 网络连接失败：{type(reason).__name__}"
+            ) from None
+
+        except TimeoutError:
+            raise RuntimeError("PushPlus 请求超时") from None
+
+        except Exception as exc:
+            raise RuntimeError(
+                f"PushPlus 请求异常：{type(exc).__name__}"
+            ) from None
+
+        try:
+            result = json.loads(raw_body)
+        except json.JSONDecodeError:
+            raise RuntimeError(
+                f"PushPlus 返回无效 JSON：HTTP {http_status}"
+            ) from None
+
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                f"PushPlus 返回格式错误：HTTP {http_status}"
             )
-            raise RuntimeError(f"PushPlus 发送失败：{message}")
+
+        code = result.get("code")
+        if str(code) != "200":
+            message = str(result.get("msg", "未提供错误说明"))
+            raise RuntimeError(
+                f"PushPlus 业务发送失败：HTTP {http_status}，"
+                f"code={code}，msg={message[:200]}"
+            )
+
+        logger.info(
+            "[%s] PushPlus 已接受通知请求：event=%s",
+            self.settings.trader_name,
+            event.event_id,
+        )
