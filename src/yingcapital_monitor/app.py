@@ -223,7 +223,7 @@ def run_monitor(settings: Settings) -> int:
             snapshot.total,
             snapshot.detail.get("positionShow"),
         )
-        return 1 if delivery_errors else 0
+        return 0
 
     LOGGER.info(
         "[%s] 检测到 %d 条新增真实操作记录，准备发送微信通知",
