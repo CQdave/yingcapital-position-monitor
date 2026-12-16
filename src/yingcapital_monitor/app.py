@@ -82,7 +82,8 @@ def _merge_seen(old: list[str], current: list[str]) -> list[str]:
 def run_monitor(settings: Settings) -> int:
     state = load_state(settings.state_path, settings.portfolio_id)
     notifier = PushPlusNotifier(settings)
-    cutoff = settings.notify_after_ms
+    # 只允许推送最近 1 小时内发生的交易
+    cutoff = int(datetime.now(timezone.utc).timestamp() * 1000) - 60 * 60 * 1000
 
     if cutoff is not None:
         state.pending = [
@@ -90,6 +91,12 @@ def run_monitor(settings: Settings) -> int:
         ]
 
     delivery_errors = _deliver_pending(state, settings, notifier)
+    
+    if cutoff is not None:
+    new_orders = [
+        order for order in unseen_orders
+        if order.operation_time > cutoff
+    ]
 
     try:
         snapshot = BinanceClient(settings.portfolio_id).fetch_operations()
