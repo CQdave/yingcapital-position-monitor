@@ -232,7 +232,14 @@ def run_monitor(settings: Settings) -> int:
     )
 
     new_errors = _deliver_pending(state, settings, notifier)
-    return 1 if delivery_errors or new_errors else 0
+
+if delivery_errors or new_errors:
+    LOGGER.warning(
+        "[%s] 微信通知暂未全部发送成功，已保留未发送通知，后续继续重试",
+        settings.trader_name,
+    )
+
+return 0
 
 
 def run_monitors(settings_list: tuple[Settings, ...]) -> int:
